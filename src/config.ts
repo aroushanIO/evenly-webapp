@@ -57,6 +57,13 @@ export const config = {
     onTimeGraceDays: 3,
   },
 
+  autoSettle: {
+    maxRulesPerUser: 5,
+    /** A rule can't auto-settle debts of this size or more. */
+    maxAmountCents: 20_000,
+    maxDaysOverdue: 60,
+  },
+
   auth: {
     otpLength: 6,
     otpTtlMinutes: 10,

@@ -1,3 +1,6 @@
 {
-  "crons": [{ "path": "/api/cron/recurring", "schedule": "0 11 * * *" }]
+  "crons": [
+    { "path": "/api/cron/recurring", "schedule": "0 11 * * *" },
+    { "path": "/api/cron/auto-settle", "schedule": "15 11 * * *" }
+  ]
 }

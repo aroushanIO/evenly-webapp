@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { config } from "@/config";
 import type { DB } from "@/db/client";
 import { billShares, bills, groupMembers, settlements, users } from "@/db/schema";
+import { daysOverdue } from "@/lib/aging";
 import { pairwiseDebts, type Transfer } from "@/lib/debts";
 import { formatCents, type Cents } from "@/lib/money";
 import type { PayHandles } from "@/lib/paylinks";
@@ -167,4 +168,27 @@ export async function undoSettlementAsUser(db: DB, settlementId: string, userId:
 
 export async function listSettlements(db: DB, groupId: string, limit = 15) {
   return db.select().from(settlements).where(eq(settlements.groupId, groupId)).orderBy(desc(settlements.createdAt)).limit(limit);
+}
+
+/**
+ * How long a member's oldest unpaid share has been waiting, in days.
+ * Their payments and the money others owe them are applied to their oldest
+ * shares first, so this is the age of the first share still uncovered.
+ */
+export async function memberDaysOverdue(db: DB, groupId: string, memberId: string, today: string): Promise<number> {
+  const shares = await db
+    .select({ memberId: billShares.memberId, paidBy: bills.paidByMemberId, amountCents: billShares.amountCents, date: bills.billDate })
+    .from(billShares)
+    .innerJoin(bills, eq(bills.id, billShares.billId))
+    .where(and(eq(bills.groupId, groupId), eq(bills.status, "active")));
+  const paid = await db
+    .select({ from: settlements.fromMemberId, to: settlements.toMemberId, amountCents: settlements.amountCents })
+    .from(settlements)
+    .where(and(eq(settlements.groupId, groupId), eq(settlements.status, "recorded")));
+
+  const debts = shares.filter((s) => s.memberId === memberId && s.paidBy !== memberId).map((s) => ({ date: s.date, amountCents: s.amountCents }));
+  let covered = 0;
+  for (const s of shares) if (s.paidBy === memberId && s.memberId !== memberId) covered += s.amountCents;
+  for (const p of paid) covered += p.from === memberId ? p.amountCents : p.to === memberId ? -p.amountCents : 0;
+  return daysOverdue(debts, covered, today);
 }

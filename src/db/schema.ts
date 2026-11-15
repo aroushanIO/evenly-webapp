@@ -318,6 +318,31 @@ export const payRequestItems = pgTable(
 );
 
 /**
+ * "If I owe less than $X and it's Y days overdue, settle automatically."
+ * Belongs to a user; applies to one group or (groupId null) all their groups.
+ */
+export const autoSettleRules = pgTable(
+  "auto_settle_rules",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    groupId: uuid("group_id").references(() => groups.id),
+    maxAmountCents: cents("max_amount_cents").notNull(),
+    minDaysOverdue: integer("min_days_overdue").notNull(),
+    active: boolean("active").notNull().default(true),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("auto_settle_rules_user_idx").on(t.userId),
+    check("auto_settle_rules_amount_ck", sql`${t.maxAmountCents} > 0`),
+    check("auto_settle_rules_days_ck", sql`${t.minDaysOverdue} >= 0`),
+  ],
+);
+
+/**
  * One member paid another back. Evenly does not move this money (yet): the row
  * records that it happened outside the app, or via a clearly labelled mock.
  * Each settlement posts one ledger entry; undoing it posts the reversal.
@@ -341,6 +366,8 @@ export const settlements = pgTable(
     source: text("source", { enum: ["manual", "pay_link", "auto_rule", "import"] }).notNull().default("manual"),
     status: text("status", { enum: ["recorded", "undone"] }).notNull().default("recorded"),
     payRequestId: uuid("pay_request_id").references(() => payRequests.id),
+    /** Set when an auto-settle rule made this payment. */
+    autoSettleRuleId: uuid("auto_settle_rule_id").references(() => autoSettleRules.id),
     recordedByUserId: uuid("recorded_by_user_id").references(() => users.id),
     ledgerEntryId: uuid("ledger_entry_id").references(() => ledgerEntries.id),
     idempotencyKey: text("idempotency_key").unique(),

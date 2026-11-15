@@ -6,6 +6,7 @@ import { RequestForm } from "@/components/pay";
 import { Activity, PayRequests, SettleUp } from "@/components/settle";
 import { Avatar, Back, Balance } from "@/components/ui";
 import { getDb } from "@/db/client";
+import { runAutoSettleForUser } from "@/domain/autoSettle";
 import { generateDueRecurringBills, listBills, listRecurring } from "@/domain/bills";
 import { NotAllowedError, UserError } from "@/domain/errors";
 import { getGroup, groupBalances, listMembers, requireMembership } from "@/domain/groups";
@@ -29,6 +30,7 @@ export default async function GroupPage({ params }: { params: Promise<{ id: stri
     throw e;
   }
   await generateDueRecurringBills(db, new Date(), id);
+  await runAutoSettleForUser(db, user.id); // check-on-load; the daily job covers people who don't open the app
 
   const [group, members, bills, recurring, balances, transfers, handles, requests, payments] = await Promise.all([
     getGroup(db, id),
