@@ -1,8 +1,9 @@
-import { and, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { config } from "@/config";
 import type { DB } from "@/db/client";
-import { billShares, bills, groupMembers, settlements, users } from "@/db/schema";
+import { billShares, bills, groupMembers, nudges, settlements, users } from "@/db/schema";
 import { daysOverdue } from "@/lib/aging";
+import { todayISO } from "@/lib/dates";
 import { pairwiseDebts, type Transfer } from "@/lib/debts";
 import { formatCents, type Cents } from "@/lib/money";
 import type { PayHandles } from "@/lib/paylinks";
@@ -70,6 +71,7 @@ export type SettleInput = {
   idempotencyKey?: string;
   /** Extra columns set by features that build on settlements. */
   extra?: Partial<typeof settlements.$inferInsert>;
+  now?: Date;
 };
 
 /**
@@ -98,16 +100,22 @@ export async function recordSettlement(db: DB, input: SettleInput): Promise<{ se
     if (owes === 0) throw new UserError(`${from.displayName} is already settled up`);
     if (amountCents > owes) throw new UserError(`${from.displayName} only owes ${formatCents(owes)}`);
 
+    const now = input.now ?? new Date();
+    const source = input.source ?? "manual";
+    // Remember how long this had been waiting: it feeds streaks and reminder timing.
+    const daysLate = await memberDaysOverdue(tx, groupId, fromMemberId, todayISO(now));
+
     const [row] = await tx
       .insert(settlements)
       .values({
         ...input.extra,
+        daysLate,
         groupId,
         fromMemberId,
         toMemberId,
         amountCents,
         method: input.method ?? "other",
-        source: input.source ?? "manual",
+        source,
         payRequestId: input.payRequestId ?? null,
         recordedByUserId: input.recordedByUserId ?? null,
         idempotencyKey: input.idempotencyKey ?? null,
@@ -127,6 +135,13 @@ export async function recordSettlement(db: DB, input: SettleInput): Promise<{ se
       ],
     });
     const [settlement] = await tx.update(settlements).set({ ledgerEntryId: entryId }).where(eq(settlements.id, row.id)).returning();
+    if (source !== "auto_rule") {
+      // Paying answers any nudges this person had waiting. (A rule firing isn't a response.)
+      await tx
+        .update(nudges)
+        .set({ respondedAt: now })
+        .where(and(eq(nudges.groupId, groupId), eq(nudges.memberId, fromMemberId), eq(nudges.status, "sent"), isNull(nudges.respondedAt)));
+    }
     return { settlement, duplicate: false };
   });
 }

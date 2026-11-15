@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useState } from "react";
 import { createPayRequestAction, markPaidFromLinkAction, saveHandlesAction, settleAction, undoSettlementAction } from "@/app/actions/pay";
+import { logShareAction, savePaydayAction, scheduleNudgesAction } from "@/app/actions/reminders";
 import type { FormState } from "@/app/actions/result";
 import type { PayOption } from "@/lib/paylinks";
 import { Submit } from "./forms";
@@ -243,5 +244,62 @@ export function PayPanel({ slug, payeeName, pending }: { slug: string; payeeName
         pending.length > 1 && <p className="sub mt">Tap your name to pay.</p>
       )}
     </div>
+  );
+}
+
+/** The chat message for a pay request. Copying or sharing it is remembered as "asked", so Evenly can learn what timing works. */
+export function RequestShare({ requestId, message }: { requestId: string; message: string }) {
+  return <ShareMessage message={message} onShared={() => void logShareAction(requestId)} />;
+}
+
+export function ScheduleForm({ requestId, groupId, scheduled }: { requestId: string; groupId: string; scheduled: number }) {
+  const [state, action] = useActionState(scheduleNudgesAction, undefined);
+  return (
+    <form action={action}>
+      <input type="hidden" name="requestId" value={requestId} />
+      <input type="hidden" name="groupId" value={groupId} />
+      <Err state={state} />
+      {state?.message ? <p className="sub">{state.message}</p> : <Submit className="btn sm">{scheduled > 0 ? `${scheduled} scheduled · add the rest` : "Remind each person at their best time"}</Submit>}
+    </form>
+  );
+}
+
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+export function PaydayForm({ initial, token }: { initial: { type: string; value: number | null }; token?: string }) {
+  const [state, action] = useActionState(savePaydayAction, undefined);
+  const [type, setType] = useState(initial.type);
+  const [day, setDay] = useState(String(initial.type === "monthly" && initial.value ? initial.value : 1));
+  const [weekday, setWeekday] = useState(String(initial.type === "weekly" && initial.value != null ? initial.value : 5));
+  return (
+    <form action={action}>
+      {token && <input type="hidden" name="token" value={token} />}
+      <Err state={state} />
+      <div className="row">
+        <label className="field">
+          <span>I get paid</span>
+          <select className="input" name="type" value={type} onChange={(e) => setType(e.target.value)}>
+            <option value="">Not set</option>
+            <option value="monthly">Monthly</option>
+            <option value="weekly">Weekly</option>
+          </select>
+        </label>
+        {type === "monthly" && (
+          <label className="field">
+            <span>On day</span>
+            <input className="input" name="day" inputMode="numeric" value={day} onChange={(e) => setDay(e.target.value)} />
+          </label>
+        )}
+        {type === "weekly" && (
+          <label className="field">
+            <span>On</span>
+            <select className="input" name="weekday" value={weekday} onChange={(e) => setWeekday(e.target.value)}>
+              {WEEKDAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}
+            </select>
+          </label>
+        )}
+      </div>
+      <Submit>{state?.ok ? "Saved ✓" : "Save payday"}</Submit>
+    </form>
   );
 }

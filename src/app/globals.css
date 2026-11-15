@@ -128,3 +128,7 @@ details summary { cursor: pointer; color: var(--muted); font-size: 14px; }
 .transfer .arrow { color: var(--muted); }
 .block-item { padding: 14px 16px; }
 .block-item + .block-item { border-top: 1px solid var(--line); }
+.besttime { border-top: 1px dashed var(--line); padding-top: 12px; font-size: 14px; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
+.stats b { display: block; font-family: var(--font-display), sans-serif; font-size: 20px; }
+.stats span { font-size: 11px; color: var(--muted); }

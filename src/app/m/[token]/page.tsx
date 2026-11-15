@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { HandlesForm } from "@/components/pay";
-import { Activity, SettleUp } from "@/components/settle";
+import { HandlesForm, PaydayForm } from "@/components/pay";
+import { Activity, ReliabilityCard, SettleUp } from "@/components/settle";
+import { behaviorForUsers } from "@/domain/reminders";
 import { Avatar, Balance, Logo } from "@/components/ui";
 import { users } from "@/db/schema";
 import { groupTransfers, listSettlements, memberHandles } from "@/domain/settlements";
@@ -33,6 +34,7 @@ export default async function MemberPage({ params }: { params: Promise<{ token: 
     db.select().from(users).where(eq(users.id, member.userId)),
   ]);
   const nameOf = new Map(members.map((m) => [m.member.id, m.member.id === member.id ? "You" : m.member.displayName]));
+  const behavior = (await behaviorForUsers(db, [member.userId])).get(member.userId);
   const mine = balances.get(member.id) ?? 0;
   const myBills = bills.filter((b) => b.bill.status === "active" && (b.bill.paidByMemberId === member.id || b.shares.some((s) => s.memberId === member.id && s.amountCents > 0)));
 
@@ -48,12 +50,19 @@ export default async function MemberPage({ params }: { params: Promise<{ token: 
         <Balance cents={mine} size="lg" />
       </div>
 
+      <div className="mt"><ReliabilityCard b={behavior} /></div>
+
       <SettleUp scope={{ token }} me={member} transfers={transfers} nameOf={nameOf} handles={handles} groupName={group.name} />
 
       <details className="card mt">
         <summary>How you get paid back</summary>
         <p className="sub mt" style={{ marginBottom: 14 }}>Add where roommates can pay you. Evenly never moves the money.</p>
         <HandlesForm token={token} initial={{ venmo: profile?.venmoHandle ?? "", cashapp: profile?.cashappTag ?? "", zelle: profile?.zelleContact ?? "" }} />
+      </details>
+      <details className="card mt">
+        <summary>Your payday</summary>
+        <p className="sub mt" style={{ marginBottom: 14 }}>Tell Evenly when you get paid and reminders arrive the day after, not at random. Only you see this.</p>
+        <PaydayForm token={token} initial={{ type: profile?.paydayType ?? "", value: profile?.paydayValue ?? null }} />
       </details>
 
       <div className="section"><h2>Your bills</h2></div>

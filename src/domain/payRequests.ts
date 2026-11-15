@@ -110,6 +110,11 @@ export async function payRequestBySlug(db: DB, slug: string, now = new Date()): 
   return request ? buildView(db, request, now) : null;
 }
 
+export async function payRequestById(db: DB, requestId: string, now = new Date()): Promise<PayRequestView | null> {
+  const [request] = await db.select().from(payRequests).where(eq(payRequests.id, requestId));
+  return request ? buildView(db, request, now) : null;
+}
+
 export async function listOpenPayRequests(db: DB, groupId: string, now = new Date()): Promise<PayRequestView[]> {
   const rows = await db.select().from(payRequests).where(and(eq(payRequests.groupId, groupId), eq(payRequests.status, "open"))).orderBy(desc(payRequests.createdAt)).limit(10);
   return Promise.all(rows.map((r) => buildView(db, r, now)));

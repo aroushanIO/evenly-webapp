@@ -46,6 +46,9 @@ export const users = pgTable(
     venmoHandle: text("venmo_handle"),
     cashappTag: text("cashapp_tag"),
     zelleContact: text("zelle_contact"),
+    /** When money usually lands, entered by the person. monthly: value = day of month (1–31). weekly: value = weekday (0 = Sunday). */
+    paydayType: text("payday_type", { enum: ["monthly", "weekly"] }),
+    paydayValue: integer("payday_value"),
     createdAt: createdAt(),
   },
   (t) => [
@@ -369,6 +372,8 @@ export const settlements = pgTable(
     /** Set when an auto-settle rule made this payment. */
     autoSettleRuleId: uuid("auto_settle_rule_id").references(() => autoSettleRules.id),
     recordedByUserId: uuid("recorded_by_user_id").references(() => users.id),
+    /** How many days the payer's oldest unpaid share had been waiting when they paid. Feeds streaks and reminder timing. */
+    daysLate: integer("days_late"),
     ledgerEntryId: uuid("ledger_entry_id").references(() => ledgerEntries.id),
     idempotencyKey: text("idempotency_key").unique(),
     ...externalRef(),
@@ -381,6 +386,33 @@ export const settlements = pgTable(
     index("settlements_group_idx").on(t.groupId, t.createdAt),
     uniqueIndex("settlements_external_uq").on(t.externalSource, t.externalId),
   ],
+);
+
+/**
+ * Every time someone is asked to pay: a message shared to the group chat, or a
+ * reminder Evenly sends (or is waiting to send at a better time). respondedAt is
+ * filled in when that person next pays, which is how Evenly learns what works.
+ */
+export const nudges = pgTable(
+  "nudges",
+  {
+    id: id(),
+    groupId: uuid("group_id")
+      .notNull()
+      .references(() => groups.id),
+    /** Who is being asked to pay. */
+    memberId: uuid("member_id")
+      .notNull()
+      .references(() => groupMembers.id),
+    payRequestId: uuid("pay_request_id").references(() => payRequests.id),
+    channel: text("channel", { enum: ["share", "email", "sms"] }).notNull(),
+    status: text("status", { enum: ["scheduled", "sent", "skipped"] }).notNull(),
+    scheduledFor: timestamp("scheduled_for", { withTimezone: true }),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    respondedAt: timestamp("responded_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("nudges_member_idx").on(t.memberId, t.createdAt), index("nudges_due_idx").on(t.status, t.scheduledFor)],
 );
 
 /* ---------------- Notifications outbox ---------------- */

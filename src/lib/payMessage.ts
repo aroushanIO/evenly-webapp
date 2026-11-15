@@ -48,6 +48,8 @@ export type PayMessageInput = {
   debtors: string[];
   totalCents: Cents;
   link: string;
+  /** For a message sent to one person directly: "You still owe…". */
+  secondPerson?: boolean;
 };
 
 /**
@@ -65,7 +67,7 @@ export function buildPayMessage(m: PayMessageInput): string {
   else if (m.dueDate) lead = `Settle-up ${duePhrase(m.dueDate, m.today)} ${emoji}`;
   else lead = `Time to settle up ${emoji}`;
 
-  const who = joinNames(m.debtors);
-  const owe = m.debtors.length === 1 ? "owes" : "owe";
+  const who = m.secondPerson ? "You" : joinNames(m.debtors);
+  const owe = m.debtors.length === 1 && !m.secondPerson ? "owes" : "owe";
   return `${lead} ${who} still ${owe} ${chatAmount(m.totalCents)}. Tap to settle: ${m.link}`;
 }

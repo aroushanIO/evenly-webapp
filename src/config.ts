@@ -57,6 +57,14 @@ export const config = {
     onTimeGraceDays: 3,
   },
 
+  reminders: {
+    /** Paying within this long of being asked counts as responding to that nudge. */
+    responseWindowHours: 48,
+    /** Local hour to send the day after payday, and for everything else. */
+    paydayHour: 10,
+    defaultHour: 18,
+  },
+
   autoSettle: {
     maxRulesPerUser: 5,
     /** A rule can't auto-settle debts of this size or more. */

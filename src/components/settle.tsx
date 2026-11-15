@@ -7,7 +7,9 @@ import type { Transfer } from "@/lib/debts";
 import { formatCents } from "@/lib/money";
 import { duePhrase } from "@/lib/payMessage";
 import { payOptions, type PayHandles } from "@/lib/paylinks";
-import { ReceivedForm, SettleForm, ShareMessage, UndoForm } from "./pay";
+import type { MemberBehavior, RequestTiming } from "@/domain/reminders";
+import { describeSuggestion } from "@/lib/nudgeTiming";
+import { ReceivedForm, RequestShare, ScheduleForm, SettleForm, UndoForm } from "./pay";
 import { Avatar } from "./ui";
 
 type Scope = { groupId?: string; token?: string };
@@ -83,23 +85,32 @@ export function SettleUp({ scope, me, transfers, nameOf, handles, groupName }: {
 }
 
 /** Open pay links in a group, each with its ready-to-paste chat message. */
-export function PayRequests({ groupId, me, requests, today }: { groupId: string; me: Member; requests: PayRequestView[]; today: string }) {
+export function PayRequests({ groupId, me, requests, today, timing }: { groupId: string; me: Member; requests: PayRequestView[]; today: string; timing: Map<string, RequestTiming> }) {
   if (requests.length === 0) return null;
   return (
     <div className="stack mt">
       {requests.map((r) => {
         const mine = r.payee.memberId === me.id;
+        const canManage = mine || me.role === "owner";
+        const t = timing.get(r.request.id);
         return (
           <div className="card" key={r.request.id}>
             <p className="title">{r.request.title ?? "Settle up"}{mine ? "" : ` · pay ${r.payee.name}`}</p>
             <p className="sub">{r.request.dueDate ? `${duePhrase(r.request.dueDate, today)} · ` : ""}{r.remainingCents > 0 ? `${formatCents(r.remainingCents)} still out` : "Everyone's paid 🎉"}</p>
             <div className="mt"><Progress done={r.paidCount} total={r.items.length} /></div>
-            {r.message && (
+            {r.message && canManage && (
               <div className="mt">
-                <ShareMessage message={r.message} />
+                <RequestShare requestId={r.request.id} message={r.message} />
+                {t?.combined && (
+                  <div className="besttime mt">
+                    <p><b>Best time to send:</b> {describeSuggestion(t.combined, today)}</p>
+                    <p className="sub">Picked from when the people still pending tend to pay.</p>
+                    <div className="mt"><ScheduleForm requestId={r.request.id} groupId={groupId} scheduled={t.scheduled} /></div>
+                  </div>
+                )}
               </div>
             )}
-            {(mine || me.role === "owner") && (
+            {canManage && (
               <form action={closePayRequestAction} className="mt">
                 <input type="hidden" name="requestId" value={r.request.id} />
                 <input type="hidden" name="groupId" value={groupId} />
@@ -140,6 +151,44 @@ export function Activity({ scope, me, settlements, nameOf, now = new Date() }: {
           );
         })}
       </div>
+    </>
+  );
+}
+
+/**
+ * Someone's own payment track record. Shown only to that person and, on the
+ * group page, to the group owner.
+ */
+export function ReliabilityCard({ b, own = true }: { b: MemberBehavior | undefined; own?: boolean }) {
+  const s = b?.stats;
+  if (!b || b.score == null || !s) {
+    return own ? <div className="card"><p className="title">No track record yet</p><p className="sub">Pay your next share within 3 days to start a streak.</p></div> : null;
+  }
+  return (
+    <div className="card">
+      <div className="statline">
+        <span>{own ? "Your reliability" : "Reliability"} · {b.label}</span>
+        <b>{b.score}<span className="muted" style={{ fontSize: 12 }}> / 100</span></b>
+      </div>
+      <div className="progress"><i style={{ width: `${b.score}%` }} /></div>
+      <div className="stats mt">
+        <div><b>{s.streak > 0 ? `🔥 ${s.streak}` : "0"}</b><span>on-time streak</span></div>
+        <div><b>{s.avgDaysLate == null ? "–" : s.avgDaysLate.toFixed(1)}</b><span>avg days to pay</span></div>
+        <div><b>{s.nudgeResponseRate == null ? "–" : `${Math.round(s.nudgeResponseRate * 100)}%`}</b><span>paid when asked</span></div>
+      </div>
+    </div>
+  );
+}
+
+/** Compact version for the owner's member list. */
+export function ReliabilityTag({ b }: { b: MemberBehavior | undefined }) {
+  if (!b || b.score == null) return null;
+  return (
+    <>
+      {" "}
+      <span className={`tag ${b.score >= 65 ? "good" : b.score >= 40 ? "warn" : "bad"}`} title="Only you (the group owner) and they can see this">
+        {b.score} · {b.label}{b.stats.streak > 1 ? ` · 🔥${b.stats.streak}` : ""}
+      </span>
     </>
   );
 }

@@ -1,5 +1,7 @@
 import { deleteRuleAction, toggleRuleAction } from "@/app/actions/rules";
-import { HandlesForm } from "@/components/pay";
+import { HandlesForm, PaydayForm } from "@/components/pay";
+import { ReliabilityCard } from "@/components/settle";
+import { behaviorForUsers } from "@/domain/reminders";
 import { RuleForm, UndoAutoForm } from "@/components/rules";
 import { Back } from "@/components/ui";
 import { getDb } from "@/db/client";
@@ -16,6 +18,8 @@ export default async function SettingsPage() {
   await runAutoSettleForUser(db, user.id);
   const [rules, activity, groups] = await Promise.all([listRules(db, user.id), autoSettleActivity(db, user.id), listGroupsForUser(db, user.id)]);
 
+  const behavior = (await behaviorForUsers(db, [user.id])).get(user.id);
+
   return (
     <main className="page">
       <Back href="/app">Groups</Back>
@@ -29,6 +33,15 @@ export default async function SettingsPage() {
           Roommates see these as &quot;Pay now&quot; buttons on your pay links. Evenly never moves the money.
         </p>
         <HandlesForm initial={{ venmo: user.venmoHandle ?? "", cashapp: user.cashappTag ?? "", zelle: user.zelleContact ?? "" }} />
+      </div>
+
+      <div className="section"><h2>Reminder timing</h2></div>
+      <ReliabilityCard b={behavior} />
+      <div className="card mt">
+        <p className="sub" style={{ marginBottom: 14 }}>
+          Tell Evenly when you get paid and reminders reach you the day after, not at random. Your payday and score are private: only you and your group&apos;s owner see the score, and nobody else sees your payday.
+        </p>
+        <PaydayForm initial={{ type: user.paydayType ?? "", value: user.paydayValue ?? null }} />
       </div>
 
       <div className="section" id="auto-settle"><h2>Auto-settle rules</h2></div>
