@@ -2,12 +2,16 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { stopRecurringAction, voidBillAction } from "@/app/actions/groups";
 import { InviteForm, RegenerateLinkForm } from "@/components/forms";
+import { RequestForm } from "@/components/pay";
+import { Activity, PayRequests, SettleUp } from "@/components/settle";
 import { Avatar, Back, Balance } from "@/components/ui";
 import { getDb } from "@/db/client";
 import { generateDueRecurringBills, listBills, listRecurring } from "@/domain/bills";
 import { NotAllowedError, UserError } from "@/domain/errors";
 import { getGroup, groupBalances, listMembers, requireMembership } from "@/domain/groups";
-import { formatDate } from "@/lib/dates";
+import { listOpenPayRequests } from "@/domain/payRequests";
+import { groupTransfers, listSettlements, memberHandles } from "@/domain/settlements";
+import { formatDate, todayISO } from "@/lib/dates";
 import { formatCents } from "@/lib/money";
 import { requireUser } from "@/lib/session";
 
@@ -26,13 +30,18 @@ export default async function GroupPage({ params }: { params: Promise<{ id: stri
   }
   await generateDueRecurringBills(db, new Date(), id);
 
-  const [group, members, bills, recurring, balances] = await Promise.all([
+  const [group, members, bills, recurring, balances, transfers, handles, requests, payments] = await Promise.all([
     getGroup(db, id),
     listMembers(db, id),
     listBills(db, id),
     listRecurring(db, id),
     groupBalances(db, id),
+    groupTransfers(db, id),
+    memberHandles(db, id),
+    listOpenPayRequests(db, id),
+    listSettlements(db, id),
   ]);
+  const owedToMe = transfers.some((t) => t.to === me.id);
   const nameOf = new Map(members.map((m) => [m.member.id, m.member.id === me.id ? "You" : m.member.displayName]));
   const mine = balances.get(me.id) ?? 0;
 
@@ -55,6 +64,24 @@ export default async function GroupPage({ params }: { params: Promise<{ id: stri
           <Link className="btn" href={`/app/groups/${id}/bills/new?recurring=1`}>Monthly bill</Link>
         </div>
       </div>
+
+      <SettleUp scope={{ groupId: id }} me={me} transfers={transfers} nameOf={nameOf} handles={handles} groupName={group.name} />
+
+      {(owedToMe || requests.length > 0) && (
+        <>
+          <div className="section"><h2>Collect</h2></div>
+          {owedToMe && (
+            <details className="card" open={requests.length === 0}>
+              <summary>Make a pay link for the group chat</summary>
+              <p className="sub mt">One link for everyone who owes you. It shows who&apos;s paid and who hasn&apos;t.</p>
+              <div className="mt">
+                <RequestForm groupId={id} />
+              </div>
+            </details>
+          )}
+          <PayRequests groupId={id} me={me} requests={requests} today={todayISO()} />
+        </>
+      )}
 
       <div className="section"><h2>Members</h2></div>
       <div className="list">
@@ -157,6 +184,8 @@ export default async function GroupPage({ params }: { params: Promise<{ id: stri
           })}
         </div>
       )}
+
+      <Activity scope={{ groupId: id }} me={me} settlements={payments} nameOf={nameOf} />
     </main>
   );
 }

@@ -115,3 +115,16 @@ select.input { appearance: none; }
 details summary { cursor: pointer; color: var(--muted); font-size: 14px; }
 .mt { margin-top: 12px; }
 .mt2 { margin-top: 20px; }
+
+/* Collecting: pay links, progress, streaks */
+.btn.big { height: 60px; font-size: 17px; border-radius: 16px; }
+.paybtns { display: grid; gap: 8px; }
+.msg { background: var(--surface-2); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+.progress { height: 8px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+.progress > i { display: block; height: 100%; border-radius: 99px; background: var(--accent); transition: width 0.4s ease; }
+.statline { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+.statline b { color: var(--text); font-family: var(--font-display), sans-serif; font-size: 15px; }
+.transfer { display: flex; align-items: center; gap: 10px; }
+.transfer .arrow { color: var(--muted); }
+.block-item { padding: 14px 16px; }
+.block-item + .block-item { border-top: 1px solid var(--line); }

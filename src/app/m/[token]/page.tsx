@@ -1,6 +1,11 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { HandlesForm } from "@/components/pay";
+import { Activity, SettleUp } from "@/components/settle";
 import { Avatar, Balance, Logo } from "@/components/ui";
+import { users } from "@/db/schema";
+import { groupTransfers, listSettlements, memberHandles } from "@/domain/settlements";
+import { eq } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { listBills } from "@/domain/bills";
 import { groupBalances, listMembers, memberForToken } from "@/domain/groups";
@@ -18,7 +23,15 @@ export default async function MemberPage({ params }: { params: Promise<{ token: 
   if (!found) notFound();
   const { member, group } = found;
 
-  const [members, bills, balances] = await Promise.all([listMembers(db, group.id), listBills(db, group.id), groupBalances(db, group.id)]);
+  const [members, bills, balances, transfers, handles, payments, [profile]] = await Promise.all([
+    listMembers(db, group.id),
+    listBills(db, group.id),
+    groupBalances(db, group.id),
+    groupTransfers(db, group.id),
+    memberHandles(db, group.id),
+    listSettlements(db, group.id),
+    db.select().from(users).where(eq(users.id, member.userId)),
+  ]);
   const nameOf = new Map(members.map((m) => [m.member.id, m.member.id === member.id ? "You" : m.member.displayName]));
   const mine = balances.get(member.id) ?? 0;
   const myBills = bills.filter((b) => b.bill.status === "active" && (b.bill.paidByMemberId === member.id || b.shares.some((s) => s.memberId === member.id && s.amountCents > 0)));
@@ -35,9 +48,13 @@ export default async function MemberPage({ params }: { params: Promise<{ token: 
         <Balance cents={mine} size="lg" />
       </div>
 
-      <div className="notice mt">
-        Soon you&apos;ll add a bank or card here so your share is paid automatically. You&apos;ll always get a 24-hour heads-up and can dispute any charge.
-      </div>
+      <SettleUp scope={{ token }} me={member} transfers={transfers} nameOf={nameOf} handles={handles} groupName={group.name} />
+
+      <details className="card mt">
+        <summary>How you get paid back</summary>
+        <p className="sub mt" style={{ marginBottom: 14 }}>Add where roommates can pay you. Evenly never moves the money.</p>
+        <HandlesForm token={token} initial={{ venmo: profile?.venmoHandle ?? "", cashapp: profile?.cashappTag ?? "", zelle: profile?.zelleContact ?? "" }} />
+      </details>
 
       <div className="section"><h2>Your bills</h2></div>
       {myBills.length === 0 ? (
@@ -72,6 +89,7 @@ export default async function MemberPage({ params }: { params: Promise<{ token: 
           </div>
         ))}
       </div>
+      <Activity scope={{ token }} me={member} settlements={payments.filter((p) => p.fromMemberId === member.id || p.toMemberId === member.id)} nameOf={nameOf} />
       <p className="fineprint">This link is just for you. Don&apos;t share it — anyone with it can act as you in {group.name}.</p>
     </main>
   );

@@ -17,6 +17,12 @@ import {
 const id = () => uuid("id").primaryKey().defaultRandom();
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 const cents = (name: string) => bigint(name, { mode: "number" });
+/**
+ * Where a row came from when it was imported from another app (e.g. "splitwise")
+ * and its id there. Nothing writes these yet; they exist so a later Splitwise
+ * sync can upsert groups, members, bills and settlements without a schema change.
+ */
+const externalRef = () => ({ externalSource: text("external_source"), externalId: text("external_id") });
 
 /* ---------------- People & access ---------------- */
 
@@ -36,6 +42,10 @@ export const users = pgTable(
     tier: integer("tier").notNull().default(0),
     onTimeSettlements: integer("on_time_settlements").notNull().default(0),
     isAdmin: boolean("is_admin").notNull().default(false),
+    /** Where this person likes to be paid. Used only to build "Pay now" links; Evenly never moves the money. */
+    venmoHandle: text("venmo_handle"),
+    cashappTag: text("cashapp_tag"),
+    zelleContact: text("zelle_contact"),
     createdAt: createdAt(),
   },
   (t) => [
@@ -74,14 +84,19 @@ export const sessions = pgTable("sessions", {
 
 /* ---------------- Groups ---------------- */
 
-export const groups = pgTable("groups", {
-  id: id(),
-  name: text("name").notNull(),
-  createdByUserId: uuid("created_by_user_id")
-    .notNull()
-    .references(() => users.id),
-  createdAt: createdAt(),
-});
+export const groups = pgTable(
+  "groups",
+  {
+    id: id(),
+    name: text("name").notNull(),
+    createdByUserId: uuid("created_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    ...externalRef(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("groups_external_uq").on(t.externalSource, t.externalId)],
+);
 
 /**
  * Someone's membership in one group. linkTokenHash is the secure personal link
@@ -104,9 +119,13 @@ export const groupMembers = pgTable(
     linkTokenHash: text("link_token_hash").notNull().unique(),
     payLinkSlug: text("pay_link_slug").notNull().unique(),
     approveEachCharge: boolean("approve_each_charge").notNull().default(false),
+    ...externalRef(),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex("group_members_group_user_uq").on(t.groupId, t.userId)],
+  (t) => [
+    uniqueIndex("group_members_group_user_uq").on(t.groupId, t.userId),
+    uniqueIndex("group_members_external_uq").on(t.groupId, t.externalSource, t.externalId),
+  ],
 );
 
 /* ---------------- Bills ---------------- */
@@ -160,12 +179,14 @@ export const bills = pgTable(
     periodKey: text("period_key"),
     status: text("status", { enum: ["active", "voided"] }).notNull().default("active"),
     idempotencyKey: text("idempotency_key").unique(),
+    ...externalRef(),
     createdByUserId: uuid("created_by_user_id")
       .notNull()
       .references(() => users.id),
     createdAt: createdAt(),
   },
   (t) => [
+    index("bills_external_idx").on(t.externalSource, t.externalId),
     check("bills_total_ck", sql`${t.totalCents} > 0`),
     uniqueIndex("bills_recurring_period_uq").on(t.recurringBillId, t.periodKey),
     index("bills_group_idx").on(t.groupId, t.billDate),
@@ -249,6 +270,89 @@ export const ledgerLines = pgTable(
     check("ledger_lines_nonzero_ck", sql`${t.amountCents} <> 0`),
     index("ledger_lines_account_idx").on(t.accountId),
     index("ledger_lines_entry_idx").on(t.entryId),
+  ],
+);
+
+/* ---------------- Collecting: pay requests & settlements ---------------- */
+
+/**
+ * A shareable "pay me back" link for one person in a group. The slug is the
+ * public link (dropped into a group chat), so the page behind it shows only
+ * first names, amounts and paid / pending.
+ */
+export const payRequests = pgTable(
+  "pay_requests",
+  {
+    id: id(),
+    slug: text("slug").notNull().unique(),
+    groupId: uuid("group_id")
+      .notNull()
+      .references(() => groups.id),
+    /** Who gets paid. */
+    toMemberId: uuid("to_member_id")
+      .notNull()
+      .references(() => groupMembers.id),
+    title: text("title"),
+    dueDate: date("due_date"),
+    status: text("status", { enum: ["open", "closed"] }).notNull().default("open"),
+    createdByUserId: uuid("created_by_user_id").references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index("pay_requests_group_idx").on(t.groupId, t.createdAt)],
+);
+
+/** Who owed what when the request was made. Paid / pending is worked out live from settlements. */
+export const payRequestItems = pgTable(
+  "pay_request_items",
+  {
+    id: id(),
+    requestId: uuid("request_id")
+      .notNull()
+      .references(() => payRequests.id),
+    memberId: uuid("member_id")
+      .notNull()
+      .references(() => groupMembers.id),
+    amountCents: cents("amount_cents").notNull(),
+  },
+  (t) => [uniqueIndex("pay_request_items_uq").on(t.requestId, t.memberId), check("pay_request_items_amount_ck", sql`${t.amountCents} > 0`)],
+);
+
+/**
+ * One member paid another back. Evenly does not move this money (yet): the row
+ * records that it happened outside the app, or via a clearly labelled mock.
+ * Each settlement posts one ledger entry; undoing it posts the reversal.
+ */
+export const settlements = pgTable(
+  "settlements",
+  {
+    id: id(),
+    groupId: uuid("group_id")
+      .notNull()
+      .references(() => groups.id),
+    fromMemberId: uuid("from_member_id")
+      .notNull()
+      .references(() => groupMembers.id),
+    toMemberId: uuid("to_member_id")
+      .notNull()
+      .references(() => groupMembers.id),
+    amountCents: cents("amount_cents").notNull(),
+    method: text("method", { enum: ["venmo", "cashapp", "zelle", "cash", "other", "mock"] }).notNull().default("other"),
+    /** manual = marked in the app, pay_link = marked from a shared link, auto_rule = an auto-settle rule, import = synced from elsewhere. */
+    source: text("source", { enum: ["manual", "pay_link", "auto_rule", "import"] }).notNull().default("manual"),
+    status: text("status", { enum: ["recorded", "undone"] }).notNull().default("recorded"),
+    payRequestId: uuid("pay_request_id").references(() => payRequests.id),
+    recordedByUserId: uuid("recorded_by_user_id").references(() => users.id),
+    ledgerEntryId: uuid("ledger_entry_id").references(() => ledgerEntries.id),
+    idempotencyKey: text("idempotency_key").unique(),
+    ...externalRef(),
+    undoneAt: timestamp("undone_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("settlements_amount_ck", sql`${t.amountCents} > 0`),
+    check("settlements_parties_ck", sql`${t.fromMemberId} <> ${t.toMemberId}`),
+    index("settlements_group_idx").on(t.groupId, t.createdAt),
+    uniqueIndex("settlements_external_uq").on(t.externalSource, t.externalId),
   ],
 );
 

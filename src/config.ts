@@ -50,6 +50,13 @@ export const config = {
     retryScheduleHours: [24, 72, 120],
   },
 
+  settle: {
+    /** How long the person who paid (or whose rule paid) can undo a settlement. The receiver can always flag it. */
+    undoWindowHours: 24,
+    /** Paying within this many days of a bill's date counts as "on time" for streaks. */
+    onTimeGraceDays: 3,
+  },
+
   auth: {
     otpLength: 6,
     otpTtlMinutes: 10,

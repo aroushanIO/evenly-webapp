@@ -20,9 +20,12 @@ export default async function Dashboard() {
     <main className="page">
       <header className="topbar">
         <Logo />
-        <form action={logoutAction}>
-          <button className="btn sm ghost" type="submit">Sign out</button>
-        </form>
+        <div style={{ display: "flex", gap: 8 }}>
+          <Link className="btn sm" href="/app/settings">Settings</Link>
+          <form action={logoutAction}>
+            <button className="btn sm ghost" type="submit">Sign out</button>
+          </form>
+        </div>
       </header>
 
       <section className="hero">

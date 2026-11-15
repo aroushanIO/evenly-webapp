@@ -1,6 +1,6 @@
 import { UserError } from "@/domain/errors";
 
-export type FormState = { error?: string; link?: string; name?: string } | undefined;
+export type FormState = { error?: string; link?: string; name?: string; ok?: boolean; message?: string } | undefined;
 
 /** Turn friendly errors into a message for the form; let real bugs surface. */
 export async function attempt<T>(fn: () => Promise<T>): Promise<{ ok: true; value: T } | { ok: false; error: string }> {
