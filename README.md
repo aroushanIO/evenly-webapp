@@ -11,6 +11,7 @@ Shared bills (rent, utilities, groceries, subscriptions) are split once, members
 | Phase | What | Status |
 |---|---|---|
 | 1 | Database, ledger, accounts, groups, bills, splits | ✅ Done |
+| 1.5 | Collecting without moving money: pay links, mark-as-paid, auto-settle rules, smart reminder timing, debt netting | ✅ Done |
 | 2 | Payment methods, consent, 24h veto window, auto-charge | Next |
 | 3 | Instant / standard reimbursement, trust tiers, failed charges | |
 | 4 | Activity log, notifications, admin dashboard | |
@@ -42,7 +43,7 @@ Open http://localhost:3000. Sign-in codes aren't really sent in test mode — re
 npm run check   # type-check + lint + all tests
 ```
 
-Covers split rounding, ledger balance and append-only rules, idempotency (double-submits, repeated recurring runs), sign-in codes (expiry, wrong tries, rate limits), access control and test-mode safety.
+Covers debt netting (`tests/netting.test.ts`), auto-settle rule evaluation (`tests/auto-settle.test.ts`), pay links and settlements, reminder timing, split rounding, ledger balance and append-only rules, idempotency (double-submits, repeated recurring runs), sign-in codes (expiry, wrong tries, rate limits), access control and test-mode safety.
 
 ## Phase 1 — test script
 
@@ -56,6 +57,29 @@ Covers split rounding, ledger balance and append-only rules, idempotency (double
 8. **Cancel.** Tap a bill → *Cancel this bill*. Balances update; the bill stays visible as "(cancelled)".
 9. **Roommate view.** Open Rahul's link in a private window: he sees his share and bills with no account. Changing one character of the link shows "not found".
 10. **Check the math.** Everyone's balances in the group add up to $0.00.
+
+## Collecting (phase 1.5) — test script
+
+No money moves in any of this. "Paid" means someone marked it paid.
+
+1. **Handles.** *Settings* → add a Venmo username. Add two roommates to a group and a $630 rent bill split equally.
+2. **Pay link.** On the group page, *Make a pay link* → "Rent", due this Friday. You get a message like "Rent's due Friday 🏠 Riya and Sam still owe $420. Tap to settle: …". *Copy message* (or *Share* on a phone).
+3. **Public page.** Open the link in a private window: who owes what, Paid ✅ / Pending ⏳, a progress bar. Tap a name → *Pay with Venmo* opens Venmo with the amount filled in → *Mark as paid*. The group page now shows 1 of 2 paid, and a *Didn't get it* button next to the payment.
+4. **Auto-settle.** As someone who owes under $20 from a bill dated 3+ days ago: *Settings* → rule "less than 20, 3 days overdue". Reload: the debt is settled (labelled *mock payment*) and listed under *What your rules did* with *Undo (24h left)*. Undo restores the debt and pauses the rule.
+5. **Reminder timing.** *Settings* → set a payday. On a pay link, *Best time to send* follows the pending people's paydays; *Remind each person at their best time* queues a message per person (see `/dev/outbox` once it's due).
+6. **Reliability.** After a few payments, your score and 🔥 streak show on the group page. The group owner sees everyone's; other members see only their own.
+7. **Simplify debts.** Make A owe B, B owe C and C owe A. The group page shows before / after; the owner taps *Simplify debts* and pay links follow the shorter plan.
+
+### What's mocked
+
+| Thing | Today | Later |
+|---|---|---|
+| Paying | Deep link to Venmo / Cash App (Zelle: copy the contact), then the payer taps *Mark as paid* | Real charge through `PaymentProvider` |
+| Auto-settle | Records the settlement with method `mock`; nothing is charged | Charges the saved payment method |
+| Reminders | Go to the dev outbox (`OutboxNotifier`) | Resend / Twilio behind `Notifier` |
+| Splitwise | `external_source` / `external_id` columns on groups, members, bills and settlements, and a settlement `source` of `import` | Sync job that upserts on those |
+
+Daily jobs (Vercel Cron, need `CRON_SECRET`): `/api/cron/recurring` and `/api/cron/collect` (auto-settle rules + due reminders). Both also run when someone opens a group page.
 
 ## Environment variables
 
