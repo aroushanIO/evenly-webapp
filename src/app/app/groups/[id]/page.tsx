@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { stopRecurringAction, voidBillAction } from "@/app/actions/groups";
 import { InviteForm, RegenerateLinkForm } from "@/components/forms";
 import { RequestForm } from "@/components/pay";
-import { Activity, PayRequests, ReliabilityCard, ReliabilityTag, SettleUp } from "@/components/settle";
+import { Activity, PayRequests, ReliabilityCard, ReliabilityTag, SettleUp, SimplifyDebts } from "@/components/settle";
 import { Avatar, Back, Balance } from "@/components/ui";
 import { getDb } from "@/db/client";
 import { runAutoSettleForUser } from "@/domain/autoSettle";
@@ -13,7 +13,7 @@ import { getGroup, groupBalances, listMembers, requireMembership } from "@/domai
 import { listOpenPayRequests } from "@/domain/payRequests";
 import { behaviorForUsers, requestTiming, sendDueNudges } from "@/domain/reminders";
 import { getProviders } from "@/providers";
-import { groupTransfers, listSettlements, memberHandles } from "@/domain/settlements";
+import { debtPlans, listSettlements, memberHandles } from "@/domain/settlements";
 import { formatDate, todayISO } from "@/lib/dates";
 import { formatCents } from "@/lib/money";
 import { requireUser } from "@/lib/session";
@@ -35,17 +35,18 @@ export default async function GroupPage({ params }: { params: Promise<{ id: stri
   await runAutoSettleForUser(db, user.id); // check-on-load; the daily job covers people who don't open the app
   await sendDueNudges(db, getProviders(db).notifier, new Date(), id);
 
-  const [group, members, bills, recurring, balances, transfers, handles, requests, payments] = await Promise.all([
+  const [group, members, bills, recurring, balances, plans, handles, requests, payments] = await Promise.all([
     getGroup(db, id),
     listMembers(db, id),
     listBills(db, id),
     listRecurring(db, id),
     groupBalances(db, id),
-    groupTransfers(db, id),
+    debtPlans(db, id),
     memberHandles(db, id),
     listOpenPayRequests(db, id),
     listSettlements(db, id),
   ]);
+  const transfers = plans.active;
   const owedToMe = transfers.some((t) => t.to === me.id);
   // Reliability is private: you see your own; the group owner sees everyone's.
   const behavior = await behaviorForUsers(db, me.role === "owner" ? members.map((m) => m.user.id) : [user.id]);
@@ -92,6 +93,8 @@ export default async function GroupPage({ params }: { params: Promise<{ id: stri
           <PayRequests groupId={id} me={me} requests={requests} today={todayISO()} timing={timing} />
         </>
       )}
+
+      <SimplifyDebts groupId={id} me={me} plans={plans} nameOf={new Map(members.map((m) => [m.member.id, m.member.displayName]))} />
 
       <div className="section"><h2>Members</h2></div>
       <div className="list">

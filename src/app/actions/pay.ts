@@ -6,7 +6,7 @@ import { NotAllowedError, UserError } from "@/domain/errors";
 import { memberForToken, requireMembership, type Member } from "@/domain/groups";
 import { closePayRequest, createPayRequest, markPaidFromLink } from "@/domain/payRequests";
 import { saveHandles } from "@/domain/profile";
-import { METHODS, recordSettlement, undoSettlement, type SettlementMethod } from "@/domain/settlements";
+import { METHODS, recordSettlement, setSimplifyDebts, undoSettlement, type SettlementMethod } from "@/domain/settlements";
 import { requireUser } from "@/lib/session";
 import { attempt, str, type FormState } from "./result";
 
@@ -116,4 +116,14 @@ export async function saveHandlesAction(_: FormState, fd: FormData): Promise<For
   if (!res.ok) return { error: res.error };
   revalidatePath(token ? `/m/${token}` : "/app/settings");
   return { ok: true, message: "Saved" };
+}
+
+export async function setSimplifyAction(_: FormState, fd: FormData): Promise<FormState> {
+  const user = await requireUser();
+  const db = await getDb();
+  const groupId = str(fd, "groupId");
+  const res = await attempt(() => setSimplifyDebts(db, groupId, user.id, str(fd, "on") === "1"));
+  if (!res.ok) return { error: res.error };
+  revalidatePath(`/app/groups/${groupId}`);
+  return { ok: true };
 }

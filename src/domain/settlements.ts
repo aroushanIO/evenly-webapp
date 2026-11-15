@@ -1,11 +1,12 @@
 import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { config } from "@/config";
 import type { DB } from "@/db/client";
-import { billShares, bills, groupMembers, nudges, settlements, users } from "@/db/schema";
+import { billShares, bills, groupMembers, groups, nudges, settlements, users } from "@/db/schema";
 import { daysOverdue } from "@/lib/aging";
 import { todayISO } from "@/lib/dates";
 import { pairwiseDebts, type Transfer } from "@/lib/debts";
 import { formatCents, type Cents } from "@/lib/money";
+import { simplifyDebts } from "@/lib/netting";
 import type { PayHandles } from "@/lib/paylinks";
 import { accountCodes, postEntry, reverseEntry } from "@/ledger/ledger";
 import { NotAllowedError, UserError } from "./errors";
@@ -43,9 +44,35 @@ export async function debtEdges(db: DB, groupId: string): Promise<Transfer[]> {
   return [...shares.filter((s) => s.from !== s.to && s.amountCents > 0), ...paid];
 }
 
-/** Who should pay whom right now: one line per pair of people who aren't even. */
+export type DebtPlans = {
+  /** One line per pair of people who aren't even ("before"). */
+  pairwise: Transfer[];
+  /** The fewest payments that settle everyone ("after"). */
+  simplified: Transfer[];
+  /** Whether this group has "Simplify debts" turned on. */
+  simplify: boolean;
+  /** The plan in use: what pay links, settle-up and rules follow. */
+  active: Transfer[];
+};
+
+export async function debtPlans(db: DB, groupId: string): Promise<DebtPlans> {
+  const [[group], edges] = await Promise.all([db.select({ simplify: groups.simplifyDebts }).from(groups).where(eq(groups.id, groupId)), debtEdges(db, groupId)]);
+  const pairwise = pairwiseDebts(edges);
+  const simplified = simplifyDebts(pairwise);
+  const simplify = group?.simplify ?? false;
+  return { pairwise, simplified, simplify, active: simplify ? simplified : pairwise };
+}
+
+/** Who should pay whom right now, following the group's "Simplify debts" setting. */
 export async function groupTransfers(db: DB, groupId: string): Promise<Transfer[]> {
-  return pairwiseDebts(await debtEdges(db, groupId));
+  return (await debtPlans(db, groupId)).active;
+}
+
+/** Turn debt netting on or off for a group. Only the owner can, since it changes who pays whom. */
+export async function setSimplifyDebts(db: DB, groupId: string, actingUserId: string, on: boolean) {
+  const me = await requireMembership(db, groupId, actingUserId);
+  if (me.role !== "owner") throw new NotAllowedError("Only the group owner can change this");
+  await db.update(groups).set({ simplifyDebts: on }).where(eq(groups.id, groupId));
 }
 
 /** Saved "pay me here" handles for everyone in a group, by member id. */

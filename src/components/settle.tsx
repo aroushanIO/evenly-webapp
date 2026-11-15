@@ -1,7 +1,7 @@
 import { closePayRequestAction } from "@/app/actions/pay";
 import type { Member } from "@/domain/groups";
 import type { PayRequestView } from "@/domain/payRequests";
-import { canUndo, METHOD_LABEL, type Settlement } from "@/domain/settlements";
+import { canUndo, METHOD_LABEL, type DebtPlans, type Settlement } from "@/domain/settlements";
 import { formatDate, todayISO } from "@/lib/dates";
 import type { Transfer } from "@/lib/debts";
 import { formatCents } from "@/lib/money";
@@ -9,7 +9,7 @@ import { duePhrase } from "@/lib/payMessage";
 import { payOptions, type PayHandles } from "@/lib/paylinks";
 import type { MemberBehavior, RequestTiming } from "@/domain/reminders";
 import { describeSuggestion } from "@/lib/nudgeTiming";
-import { ReceivedForm, RequestShare, ScheduleForm, SettleForm, UndoForm } from "./pay";
+import { ReceivedForm, RequestShare, ScheduleForm, SettleForm, SimplifyForm, UndoForm } from "./pay";
 import { Avatar } from "./ui";
 
 type Scope = { groupId?: string; token?: string };
@@ -189,6 +189,53 @@ export function ReliabilityTag({ b }: { b: MemberBehavior | undefined }) {
       <span className={`tag ${b.score >= 65 ? "good" : b.score >= 40 ? "warn" : "bad"}`} title="Only you (the group owner) and they can see this">
         {b.score} · {b.label}{b.stats.streak > 1 ? ` · 🔥${b.stats.streak}` : ""}
       </span>
+    </>
+  );
+}
+
+function TransferList({ transfers, nameOf }: { transfers: Transfer[]; nameOf: Map<string, string> }) {
+  if (transfers.length === 0) return <p className="sub">Nobody pays anything. All even.</p>;
+  return (
+    <div>
+      {transfers.map((t) => (
+        <p className="transfer sub" key={`${t.from}-${t.to}`}>
+          <span style={{ color: "var(--text)" }}>{nameOf.get(t.from)}</span>
+          <span className="arrow">→</span>
+          <span style={{ color: "var(--text)" }}>{nameOf.get(t.to)}</span>
+          <span style={{ marginLeft: "auto" }}>{formatCents(t.amountCents)}</span>
+        </p>
+      ))}
+    </div>
+  );
+}
+
+/** Debt netting: the payments needed now vs. the fewest that settle everyone. */
+export function SimplifyDebts({ groupId, me, plans, nameOf }: { groupId: string; me: Member; plans: DebtPlans; nameOf: Map<string, string> }) {
+  const saves = plans.pairwise.length - plans.simplified.length;
+  if (saves <= 0 && !plans.simplify) return null;
+  const n = (k: number) => `${k} ${k === 1 ? "payment" : "payments"}`;
+  return (
+    <>
+      <div className="section"><h2>Simplify debts</h2></div>
+      <div className="card">
+        <p className="title" style={{ whiteSpace: "normal" }}>
+          {plans.simplify ? `Simplified: ${n(plans.simplified.length)} settle everyone` : `${n(plans.pairwise.length)} could be ${plans.simplified.length === 0 ? "none" : n(plans.simplified.length)}`}
+        </p>
+        <p className="sub">Debts that cancel out are netted, so less money changes hands. Everyone still ends up paying or getting exactly their net amount.</p>
+        <div className="beforeafter mt">
+          <div className={plans.simplify ? "" : "on"}>
+            <p className="eyebrow">Before · {n(plans.pairwise.length)}</p>
+            <TransferList transfers={plans.pairwise} nameOf={nameOf} />
+          </div>
+          <div className={plans.simplify ? "on" : ""}>
+            <p className="eyebrow">After · {n(plans.simplified.length)}</p>
+            <TransferList transfers={plans.simplified} nameOf={nameOf} />
+          </div>
+        </div>
+        <div className="mt">
+          {me.role === "owner" ? <SimplifyForm groupId={groupId} on={plans.simplify} /> : <p className="sub">{plans.simplify ? "Turned on by the group owner." : "The group owner can turn this on."}</p>}
+        </div>
+      </div>
     </>
   );
 }

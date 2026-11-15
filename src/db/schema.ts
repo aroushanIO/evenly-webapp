@@ -95,6 +95,8 @@ export const groups = pgTable(
     createdByUserId: uuid("created_by_user_id")
       .notNull()
       .references(() => users.id),
+    /** When on, who-pays-whom is the fewest payments that settle everyone (debt netting) instead of one per pair. */
+    simplifyDebts: boolean("simplify_debts").notNull().default(false),
     ...externalRef(),
     createdAt: createdAt(),
   },

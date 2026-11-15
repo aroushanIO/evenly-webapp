@@ -132,3 +132,7 @@ details summary { cursor: pointer; color: var(--muted); font-size: 14px; }
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
 .stats b { display: block; font-family: var(--font-display), sans-serif; font-size: 20px; }
 .stats span { font-size: 11px; color: var(--muted); }
+.beforeafter { display: grid; gap: 10px; }
+.beforeafter > div { border: 1px solid var(--line); border-radius: 14px; padding: 12px; opacity: 0.6; }
+.beforeafter > div.on { opacity: 1; border-color: var(--accent); }
+.beforeafter .transfer { padding: 3px 0; }

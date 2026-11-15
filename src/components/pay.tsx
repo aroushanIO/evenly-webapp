@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useState } from "react";
-import { createPayRequestAction, markPaidFromLinkAction, saveHandlesAction, settleAction, undoSettlementAction } from "@/app/actions/pay";
+import { createPayRequestAction, markPaidFromLinkAction, saveHandlesAction, setSimplifyAction, settleAction, undoSettlementAction } from "@/app/actions/pay";
 import { logShareAction, savePaydayAction, scheduleNudgesAction } from "@/app/actions/reminders";
 import type { FormState } from "@/app/actions/result";
 import type { PayOption } from "@/lib/paylinks";
@@ -300,6 +300,18 @@ export function PaydayForm({ initial, token }: { initial: { type: string; value:
         )}
       </div>
       <Submit>{state?.ok ? "Saved ✓" : "Save payday"}</Submit>
+    </form>
+  );
+}
+
+export function SimplifyForm({ groupId, on }: { groupId: string; on: boolean }) {
+  const [state, action] = useActionState(setSimplifyAction, undefined);
+  return (
+    <form action={action}>
+      <input type="hidden" name="groupId" value={groupId} />
+      <input type="hidden" name="on" value={on ? "0" : "1"} />
+      <Err state={state} />
+      <Submit className={on ? "btn block" : "btn primary block"}>{on ? "Go back to one payment per pair" : "Simplify debts"}</Submit>
     </form>
   );
 }
